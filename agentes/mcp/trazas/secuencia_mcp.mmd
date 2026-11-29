@@ -1,0 +1,24 @@
+sequenceDiagram
+    autonumber
+    actor H as Humano
+    participant A as Agente (host MCP)
+    participant S as Servidor MCP sancamilo
+
+    A->>S: server/discover
+    S-->>A: versiones 2026-07-28 + capacidades [1183.71 ms]
+    A->>S: tools/list
+    S-->>A: 4 herramientas con esquema [7.54 ms]
+    A->>S: resources/read sancamilo://pedidos/estados
+    S-->>A: recurso (resultType=complete) [8.44 ms]
+    A->>S: tools/call buscar_producto(consulta='Manzana', puesto_id='P12')
+    S-->>A: resultado (resultType=complete) [4.73 ms]
+    A->>S: tools/call pedidos_por_puesto(puesto_id='P12', estado='ENVIADO')
+    S--xA: error (isError=true): Error executing tool pedidos_por_puesto: Estado desconocido 'ENVIADO'. Valo... [8.06 ms]
+    A->>S: tools/call pedidos_por_puesto(puesto_id='P12', estado='PAGADO')
+    S-->>A: resultado (resultType=complete) [5.27 ms]
+    A->>S: tools/call liquidar_ventas_puesto(puesto_id='P12')
+    S-->>A: resultado (resultType=complete) [6.49 ms]
+    A->>H: ¿Apruebas registrar_pedido_borrador?
+    H-->>A: Sí (aprobado)
+    A->>S: tools/call registrar_pedido_borrador(puesto_id='P12', producto_id='PRD-01', cantidad=2, distrito='Cercado', alias_cliente='CLI-ANON-10')
+    S-->>A: resultado (resultType=complete) [1659.22 ms]
