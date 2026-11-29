@@ -1,0 +1,14 @@
+{
+  "id_pedido": "PEDIDO-02",
+  "estado": "BORRADOR",
+  "alias_cliente": "CLI-ANON-11",
+  "distrito": "Cercado",
+  "puesto_id": "P12",
+  "producto_id": "PRD-01",
+  "producto": "Manzana Israel",
+  "cantidad": 2,
+  "precio_unitario": 4.5,
+  "subtotal": 9.0,
+  "comision_estimada": 1.95,
+  "origen": "MCP_BORRADOR_SOLO_CREACION"
+}
