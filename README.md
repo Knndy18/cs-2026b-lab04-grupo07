@@ -461,6 +461,77 @@ python -m pytest tests/test_issue_01_comision.py -v
 * **Observación detallada y bitácora:** [`agentes/observacion.md`](agentes/observacion.md) y [`agentes/bitacora-ia.md`](agentes/bitacora-ia.md)
 
 ---
+
+## Servidor MCP (Lab 11)
+
+En el Laboratorio 11 se desacoplaron las herramientas de **San Camilo en Línea** del agente propio mediante un servidor estándar **Model Context Protocol (MCP)** (`agentes/mcp/servidor_mcp/sancamilo_mcp.py`), compatible con la especificación **`2026-07-28`** sobre transporte `stdio`.
+
+### Catálogo expuesto (`sancamilo`)
+
+| Primitiva | Identificador | Modo | Descripción |
+| :--- | :--- | :---: | :--- |
+| **Herramienta** | `buscar_producto` | Solo lectura | Busca productos visibles en el catálogo filtrando por texto y puesto (`P12`, `P34`, `P101`, `P102`). |
+| **Herramienta** | `pedidos_por_puesto` | Solo lectura | Lista pedidos anonimizados por puesto y estado (`BORRADOR`, `CONFIRMADO`, `PAGADO`, `CANCELADO`). |
+| **Herramienta** | `liquidar_ventas_puesto` | Solo lectura | Calcula bruto, retención y neto (`S/`) de ventas pagadas con salida estructurada (`outputSchema`). |
+| **Herramienta** | `registrar_pedido_borrador` | **Escritura** | Crea únicamente archivos nuevos `pedidos_borrador/PEDIDO-NN.json` (requiere aprobación humana). |
+| **Recurso** | `sancamilo://catalogo/puestos` | Lectura | JSON con puestos habilitados y catálogo base normalizado. |
+| **Recurso** | `sancamilo://pedidos/estados` | Lectura | Reglas de estados de pedido, tarifas distritales de delivery y diagrama de estados. |
+| **Recurso (plantilla)** | `sancamilo://adr/{numero}` | Lectura | Consulta segura de Decisiones de Arquitectura (`001`..`011`) con bloqueo de *path traversal*. |
+| **Prompt** | `criterios_aceptacion` | Plantilla | Plantilla endurecida Gherkin (Lab 09) para redactar criterios de aceptación. |
+| **Prompt** | `oferta_del_dia` | Plantilla | Plantilla segura con aislamiento `<notas>` para generar anuncios comerciales por puesto. |
+
+### Conexión a un host real y pruebas
+
+1. **Verificación y auditoría local:**
+   ```bash
+   python agentes/mcp/cliente/explorar.py
+   python -m pytest -q agentes/mcp/pruebas/test_servidor_mcp.py
+   python agentes/mcp/cliente/auditar.py agentes/mcp/servidor_mcp/sancamilo_mcp.py
+   ```
+2. **Conexión en VS Code (GitHub Copilot en modo agente):**
+   El repositorio incluye `.vscode/mcp.json` configurado por `stdio`:
+   ```json
+   {
+     "servers": {
+       "sancamilo": {
+         "type": "stdio",
+         "command": "python",
+         "args": ["${workspaceFolder}/agentes/mcp/servidor_mcp/sancamilo_mcp.py"]
+       }
+     }
+   }
+   ```
+
+### Diagrama de secuencia del tráfico JSON-RPC (`2026-07-28`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor H as Humano
+    participant A as Agente Lab 10 (Host MCP)
+    participant S as Servidor MCP sancamilo (stdio)
+
+    A->>S: server/discover (_meta: 2026-07-28)
+    S-->>A: result: capabilities + supportedVersions
+    A->>S: tools/list (_meta: 2026-07-28)
+    S-->>A: result: 4 herramientas + anotaciones + schemas
+    A->>S: resources/read (uri: sancamilo://pedidos/estados)
+    S-->>A: result: markdown estados y tarifas
+    A->>S: tools/call buscar_producto(consulta="Manzana", puesto_id="P12")
+    S-->>A: result: PRD-01 Manzana Israel, stock=25
+    A->>S: tools/call pedidos_por_puesto(puesto_id="P12", estado="ENVIADO")
+    S-->>A: result: isError=true (valores válidos indicados)
+    A->>S: tools/call pedidos_por_puesto(puesto_id="P12", estado="PAGADO")
+    S-->>A: result: 2 pedidos pagados, subtotal=S/ 30.00
+    A->>S: tools/call liquidar_ventas_puesto(puesto_id="P12")
+    S-->>A: result: structuredContent neto=S/ 28.95
+    A->>H: ¿Apruebas registrar_pedido_borrador(P12, PRD-01, cant=2)?
+    H-->>A: Sí (aprobado)
+    A->>S: tools/call registrar_pedido_borrador(P12, PRD-01, 2, "Cercado", "CLI-ANON-10")
+    S-->>A: result: Creado pedidos_borrador/PEDIDO-01.json
+```
+
+---
 ## Estado del trabajo
 
 | Entregable | Responsable | Estado |
@@ -529,5 +600,13 @@ python -m pytest tests/test_issue_01_comision.py -v
 | E6: Humano en el circuito (`aprobar_edicion`) y hoja de ruta de autonomía (`agentes/delegacion.md`) | Nagin | Completado |
 | E7: Tabla de métricas de trazas (`agentes/observacion.md`) y bitácora de IA (`agentes/bitacora-ia.md`) | Diego | Completado |
 | E8: ADR-010 (`010-sistema-agentico.md`), sección en `README.md` y etiquetado Git `v1.0-agentes` | Diego | Completado |
-
+| **Laboratorio 11 (`v1.1-mcp`) — Protocolos y Conectividad de Contexto (MCP)** | | |
+| E1: Catálogo de diseño MCP (`agentes/mcp/catalogo-mcp.md`: 4 herramientas, 3 recursos, 2 prompts) | Kennedy | Completado |
+| E2: Servidor MCP `sancamilo_mcp.py` (`2026-07-28`, `stdio`, `TypedDict`, validación y *path traversal*) | Kennedy | Completado |
+| E3: Pruebas automatizadas (`test_servidor_mcp.py`) e inspección con `explorar.py` | Nagin | Completado |
+| E4: Adaptador MCP (`herramientas_mcp.py`), aprobación humana en escritura y traza JSON-RPC (`mcp_trafico.jsonl`) | Nagin | Completado |
+| E5: Integración y verificación en host real (`.vscode/mcp.json`, Copilot modo agente y `uso-en-host.md`) | Nagin | Completado |
+| E6: Diagrama de secuencia Mermaid (`traza_mcp.py`, `secuencia_mcp.mmd`) y optimización de tokens en `protocolo.md` | Diego | Completado |
+| E7: Auditoría de seguridad (`auditar.py` ampliado, `clima_mcp.py`, `seguridad.md`) y `bitacora-ia.md` | Diego | Completado |
+| E8: ADR-011 (`011-servidor-mcp.md`), sección MCP en `README.md` y etiquetado Git `v1.1-mcp` | Diego | Completado |
 
