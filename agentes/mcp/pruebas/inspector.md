@@ -8,7 +8,7 @@ npx @modelcontextprotocol/inspector python agentes/mcp/servidor_mcp/sancamilo_mc
 
 ## Catálogo
 
-Aquí se muestran las cuatro herramientas, los tres recursos y los dos prompts del servidor `sancamilo`. Cada descripción explica qué hace la función y qué valores acepta sin tener que leer el código.
+Aquí se observa el servidor `sancamilo` conectado en MCP Inspector (`v0.15.0`) por `stdio` con la vista `List Tools` desplegada (iniciando por `buscar_producto` y `pedidos_por_puesto` junto a sus descripciones de parámetros y valores válidos; las 4 herramientas, 3 recursos y 2 prompts se verifican además en `explorar.py` y `test_servidor_mcp.py`).
 
 ![catalogo](capturas/inspector-catalogo.png)
 

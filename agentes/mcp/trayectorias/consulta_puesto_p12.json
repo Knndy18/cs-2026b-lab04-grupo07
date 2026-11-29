@@ -50,6 +50,6 @@
   },
   {
     "pensamiento": "Ya tengo todos los datos solicitados: producto disponible, pedidos pagados tras corregir el estado, liquidación y el borrador creado con aprobación humana.",
-    "final": "Puesto P12: producto PRD-01 Manzana Israel disponible (S/ 4.50, stock 25); 2 pedidos PAGADO por S/ 30.00 brutos, retención S/ 1.05 y neto S/ 28.95; registrado pedidos_borrador/PEDIDO-01.json en estado BORRADOR por S/ 9.00."
+    "final": "Puesto P12: producto PRD-01 Manzana Israel disponible (S/ 4.50, stock 25); 2 pedidos PAGADO por S/ 30.00 brutos, retención S/ 1.05 y neto S/ 28.95; registrado pedidos_borrador/PEDIDO-03.json en estado BORRADOR por S/ 9.00."
   }
 ]

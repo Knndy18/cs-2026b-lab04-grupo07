@@ -12,11 +12,15 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
-from mcp.types import ToolAnnotations
+from mcp.server.mcpserver.resolve import Elicit, Resolve
+from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_PARAMS, ErrorData, ToolAnnotations
+from pydantic import BaseModel, Field
 
 RAIZ = Path(__file__).resolve().parents[3]
 for _ruta_import in (str(RAIZ), str(RAIZ / "src")):
@@ -146,6 +150,15 @@ class ResumenLiquidacionPuesto(TypedDict):
     total_neto: float
 
 
+class ConfirmacionBorrador(BaseModel):
+    """Esquema de confirmación para peticiones de varias vueltas (MRTR 2026-07-28)."""
+
+    confirmar: bool = Field(
+        default=True,
+        description="Confirma la creación del archivo PEDIDO-NN.json en estado BORRADOR.",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Servidor MCP
 # ---------------------------------------------------------------------------
@@ -176,16 +189,88 @@ def _validar_puesto(puesto_id: str, permitir_vacio: bool = False) -> str:
     return codigo
 
 
+def _preparar_borrador(
+    puesto_id: str,
+    producto_id: str,
+    cantidad: int,
+    distrito: str,
+    alias_cliente: str,
+) -> tuple[str, ProductoCatalogo, str, str, float, float]:
+    """Valida los parámetros de un pedido borrador y calcula subtotal y comisión."""
+    puesto = _validar_puesto(puesto_id, permitir_vacio=False)
+    prod_id = producto_id.strip().upper()
+    if not prod_id:
+        raise ToolError("Debe indicar producto_id en formato PRD-NN. Consulte buscar_producto primero.")
+
+    visibles = obtener_catalogo_visible(CATALOGO_PRODUCTOS)
+    producto = next(
+        (p for p in visibles if p.id_producto.upper() == prod_id and p.puesto_id == puesto),
+        None,
+    )
+    if producto is None:
+        raise ToolError(
+            f"Producto {producto_id!r} no disponible en el puesto {puesto!r}. Consulte buscar_producto primero."
+        )
+
+    if isinstance(cantidad, bool) or not isinstance(cantidad, int) or not 1 <= cantidad <= 100:
+        raise ToolError("La cantidad debe ser un entero entre 1 y 100.")
+
+    if cantidad > producto.stock_disponible:
+        raise ToolError(
+            f"Stock insuficiente para '{producto.nombre}': solicitado={cantidad}, disponible={producto.stock_disponible}."
+        )
+
+    distrito_limpio = distrito.strip()
+    if not 1 <= len(distrito_limpio) <= 40:
+        raise ToolError(
+            "El distrito debe tener entre 1 y 40 caracteres (ej.: Cercado, Yanahuara, Cayma)."
+        )
+
+    alias_limpio = alias_cliente.strip()
+    if not 3 <= len(alias_limpio) <= 50:
+        raise ToolError("alias_cliente debe tener entre 3 y 50 caracteres (ej.: CLI-ANON-01).")
+
+    subtotal = round(cantidad * producto.precio, 2)
+    comision = calcular_comision_pedido([ItemComision(puesto_id=puesto, subtotal=subtotal)])
+    return puesto, producto, distrito_limpio, alias_limpio, subtotal, comision
+
+
+def _confirmar_borrador_mrtr(
+    ctx: Context,
+    puesto_id: str,
+    producto_id: str,
+    cantidad: int,
+    distrito: str,
+    alias_cliente: str,
+) -> Elicit[ConfirmacionBorrador] | ConfirmacionBorrador:
+    """Solicita confirmación MRTR (input_required) si el cliente declara soporte de elicitación."""
+    puesto, producto, distrito_limpio, alias_limpio, subtotal, comision = _preparar_borrador(
+        puesto_id, producto_id, cantidad, distrito, alias_cliente
+    )
+    caps = ctx.client_capabilities
+    elicitation = caps.elicitation if caps is not None else None
+    soporta_form = elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+    usa_mrtr = isinstance(ctx.protocol_version, str) and ctx.protocol_version >= "2026-07-28"
+    if soporta_form and usa_mrtr:
+        return Elicit(
+            f"¿Confirmar pedido borrador de {cantidad}x {producto.nombre} ({producto.id_producto}) "
+            f"en puesto {puesto} para {alias_limpio} ({distrito_limpio})? "
+            f"Subtotal S/ {subtotal:.2f}, comisión estimada S/ {comision:.2f}.",
+            ConfirmacionBorrador,
+        )
+    return ConfirmacionBorrador(confirmar=True)
+
+
 # ---------------------------------------------------------------------------
 # HERRAMIENTAS (orden determinista: 3 solo lectura + 1 única de escritura)
 # ---------------------------------------------------------------------------
 
 @mcp.tool(title="Buscar productos en catálogo", annotations=SOLO_LECTURA)
-def buscar_producto(consulta: str = "", puesto_id: str = "") -> ResultadoCatalogo:
-    """Busca productos visibles en el catálogo de San Camilo en Línea usando la regla de visibilidad del dominio.
-    consulta: texto opcional a buscar en el nombre del producto (máximo 60 caracteres; vacío lista todos).
-    puesto_id: identificador opcional del puesto en formato PNN (valores válidos: P12, P34, P101, P102; vacío incluye todos).
-    Devuelve máximo 20 productos con id_producto, nombre, puesto_id, precio (S/) y stock_disponible."""
+def buscar_producto(
+    consulta: Annotated[str, Field(json_schema_extra={"maxLength": 60})] = "",
+    puesto_id: Annotated[str, Field(json_schema_extra={"maxLength": 10})] = "",
+) -> ResultadoCatalogo:
+    """Lista hasta 20 productos visibles. consulta: filtro de nombre (<=60 chars). puesto_id: P12|P34|P101|P102 (vacío=todos)."""
     termino = consulta.strip()
     if len(termino) > 60:
         raise ToolError("La 'consulta' no debe exceder 60 caracteres.")
@@ -213,11 +298,11 @@ def buscar_producto(consulta: str = "", puesto_id: str = "") -> ResultadoCatalog
 
 
 @mcp.tool(title="Consultar pedidos por puesto", annotations=SOLO_LECTURA)
-def pedidos_por_puesto(puesto_id: str, estado: str = "") -> ResumenPedidosPuesto:
-    """Lista pedidos asociados a un puesto del Mercado San Camilo con clientes anonimizados.
-    puesto_id: obligatorio, código del puesto (valores válidos: P12, P34, P101, P102).
-    estado: filtro opcional (BORRADOR, CONFIRMADO, PAGADO o CANCELADO; vacío incluye todos).
-    Devuelve resumen estructurado con subtotal acumulado (S/) y máximo 20 pedidos."""
+def pedidos_por_puesto(
+    puesto_id: Annotated[str, Field(json_schema_extra={"maxLength": 10})],
+    estado: Annotated[str, Field(json_schema_extra={"maxLength": 15})] = "",
+) -> ResumenPedidosPuesto:
+    """Lista hasta 20 pedidos anonimizados de un puesto. puesto_id: P12|P34|P101|P102. estado: BORRADOR|CONFIRMADO|PAGADO|CANCELADO (vacío=todos)."""
     puesto = _validar_puesto(puesto_id, permitir_vacio=False)
     estado_norm = estado.strip().upper()
     if estado_norm and estado_norm not in ESTADOS_PEDIDO:
@@ -264,12 +349,10 @@ def pedidos_por_puesto(puesto_id: str, estado: str = "") -> ResumenPedidosPuesto
 
 @mcp.tool(title="Liquidar ventas de un puesto", annotations=SOLO_LECTURA)
 def liquidar_ventas_puesto(
-    puesto_id: str, retencion_pct: float = 0.035
+    puesto_id: Annotated[str, Field(json_schema_extra={"maxLength": 10})],
+    retencion_pct: float = 0.035,
 ) -> ResumenLiquidacionPuesto:
-    """Calcula la liquidación financiera de los pedidos en estado PAGADO para un puesto usando el módulo de liquidación.
-    puesto_id: obligatorio, código del puesto (valores válidos: P12, P34, P101, P102).
-    retencion_pct: tasa decimal de retención administrativa entre 0.0 y 0.25 (por defecto 0.035 = 3.5%).
-    Devuelve total_bruto, retencion y total_neto (S/) junto con la cantidad de ventas pagadas."""
+    """Calcula bruto, retención y neto (S/) de pedidos PAGADO. puesto_id: P12|P34|P101|P102. retencion_pct: 0.0..0.25 (def. 0.035)."""
     puesto = _validar_puesto(puesto_id, permitir_vacio=False)
     if (
         isinstance(retencion_pct, bool)
@@ -300,49 +383,20 @@ def liquidar_ventas_puesto(
 
 @mcp.tool(title="Registrar pedido en borrador", annotations=UNICA_ESCRITURA)
 def registrar_pedido_borrador(
-    puesto_id: str,
-    producto_id: str,
+    puesto_id: Annotated[str, Field(json_schema_extra={"maxLength": 10})],
+    producto_id: Annotated[str, Field(json_schema_extra={"maxLength": 10})],
     cantidad: int,
-    distrito: str,
-    alias_cliente: str,
+    distrito: Annotated[str, Field(json_schema_extra={"maxLength": 40})],
+    alias_cliente: Annotated[str, Field(json_schema_extra={"maxLength": 50})],
+    confirmacion: Annotated[ElicitationResult[ConfirmacionBorrador], Resolve(_confirmar_borrador_mrtr)],
 ) -> str:
-    """Crea un archivo nuevo pedidos_borrador/PEDIDO-NN.json con un pedido en estado BORRADOR. Nunca modifica ni borra existentes.
-    puesto_id: código del puesto (P12, P34, P101, P102). producto_id: código PRD-NN del catálogo visible del puesto.
-    cantidad: entero entre 1 y 100, menor o igual al stock disponible.
-    distrito: zona de entrega (Cercado, Yanahuara, Cayma u Otro, máximo 40 caracteres).
-    alias_cliente: identificador anonimizado de 3 a 50 caracteres (sin teléfonos ni datos personales)."""
-    puesto = _validar_puesto(puesto_id, permitir_vacio=False)
-    prod_id = producto_id.strip().upper()
-    if not prod_id:
-        raise ToolError("Debe indicar producto_id en formato PRD-NN. Consulte buscar_producto primero.")
+    """Crea pedidos_borrador/PEDIDO-NN.json en BORRADOR (solo crea). puesto_id: P12|P34|P101|P102. producto_id: PRD-NN. cantidad: 1..100<=stock. distrito: Cercado|Yanahuara|Cayma|Otro (<=40). alias_cliente: 3..50 chars."""
+    if not isinstance(confirmacion, AcceptedElicitation) or not confirmacion.data.confirmar:
+        raise ToolError("Registro de pedido borrador cancelado por el usuario.")
 
-    visibles = obtener_catalogo_visible(CATALOGO_PRODUCTOS)
-    producto = next(
-        (p for p in visibles if p.id_producto.upper() == prod_id and p.puesto_id == puesto),
-        None,
+    puesto, producto, distrito_limpio, alias_limpio, subtotal, comision = _preparar_borrador(
+        puesto_id, producto_id, cantidad, distrito, alias_cliente
     )
-    if producto is None:
-        raise ToolError(
-            f"Producto {producto_id!r} no disponible en el puesto {puesto!r}. Consulte buscar_producto primero."
-        )
-
-    if isinstance(cantidad, bool) or not isinstance(cantidad, int) or not 1 <= cantidad <= 100:
-        raise ToolError("La cantidad debe ser un entero entre 1 y 100.")
-
-    if cantidad > producto.stock_disponible:
-        raise ToolError(
-            f"Stock insuficiente para '{producto.nombre}': solicitado={cantidad}, disponible={producto.stock_disponible}."
-        )
-
-    distrito_limpio = distrito.strip()
-    if not 1 <= len(distrito_limpio) <= 40:
-        raise ToolError(
-            "El distrito debe tener entre 1 y 40 caracteres (ej.: Cercado, Yanahuara, Cayma)."
-        )
-
-    alias_limpio = alias_cliente.strip()
-    if not 3 <= len(alias_limpio) <= 50:
-        raise ToolError("alias_cliente debe tener entre 3 y 50 caracteres (ej.: CLI-ANON-01).")
 
     carpeta = RAIZ / "pedidos_borrador"
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -368,8 +422,6 @@ def registrar_pedido_borrador(
         lineas=[linea],
     )
     pedido.estado = Borrador().nombre
-    subtotal = round(linea.cantidad * linea.precio, 2)
-    comision = calcular_comision_pedido([ItemComision(puesto_id=puesto, subtotal=subtotal)])
 
     archivo = carpeta / f"PEDIDO-{siguiente:02d}.json"
     registro = {
@@ -481,6 +533,13 @@ def criterios_aceptacion(id_historia: str, historia: str) -> str:
     """Plantilla endurecida de criterios Gherkin (prompts/criterios/v3.1.txt, Lab 09)."""
     id_limpio = re.sub(r"[^A-Za-z0-9_-]", "", id_historia.strip()) or "H-MCP"
     historia_segura = historia.strip().replace("</historia>", "[/historia]")
+    if not 5 <= len(historia_segura) <= 1500:
+        raise MCPError(
+            ErrorData(
+                code=INVALID_PARAMS,
+                message="La 'historia' debe tener entre 5 y 1500 caracteres.",
+            )
+        )
     ruta_prompts = RAIZ / "prompts" / "criterios"
     ruta_esquema = ruta_prompts / "esquema.json"
     generador = GeneradorCriterios(
@@ -495,8 +554,22 @@ def criterios_aceptacion(id_historia: str, historia: str) -> str:
 @mcp.prompt(title="Redactar oferta del día por puesto")
 def oferta_del_dia(puesto_id: str, notas_comerciante: str) -> str:
     """Plantilla adaptada de Lab 09 para redactar una oferta del día sin obedecer inyecciones."""
-    puesto_limpio = puesto_id.strip().upper() or "P12"
+    puesto_limpio = puesto_id.strip().upper()
+    if puesto_limpio not in PUESTOS_HABILITADOS:
+        raise MCPError(
+            ErrorData(
+                code=INVALID_PARAMS,
+                message=f"Puesto desconocido {puesto_id!r}. Valores válidos: {', '.join(PUESTOS_HABILITADOS)}.",
+            )
+        )
     notas_seguras = notas_comerciante.strip().replace("</notas>", "[/notas]")
+    if not 1 <= len(notas_seguras) <= 500:
+        raise MCPError(
+            ErrorData(
+                code=INVALID_PARAMS,
+                message="'notas_comerciante' debe tener entre 1 y 500 caracteres.",
+            )
+        )
     return (
         "# ROL\n"
         "Actúa como asistente comercial de San Camilo en Línea.\n\n"

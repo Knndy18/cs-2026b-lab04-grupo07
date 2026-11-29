@@ -5,20 +5,20 @@ sequenceDiagram
     participant S as Servidor MCP sancamilo
 
     A->>S: server/discover
-    S-->>A: versiones 2026-07-28 + capacidades [1183.71 ms]
+    S-->>A: versiones 2026-07-28 + capacidades [2184.79 ms]
     A->>S: tools/list
-    S-->>A: 4 herramientas con esquema [7.54 ms]
+    S-->>A: 4 herramientas con esquema [15.05 ms]
     A->>S: resources/read sancamilo://pedidos/estados
-    S-->>A: recurso (resultType=complete) [8.44 ms]
+    S-->>A: recurso (resultType=complete) [3.35 ms]
     A->>S: tools/call buscar_producto(consulta='Manzana', puesto_id='P12')
-    S-->>A: resultado (resultType=complete) [4.73 ms]
+    S-->>A: resultado (resultType=complete) [2.16 ms]
     A->>S: tools/call pedidos_por_puesto(puesto_id='P12', estado='ENVIADO')
-    S--xA: error (isError=true): Error executing tool pedidos_por_puesto: Estado desconocido 'ENVIADO'. Valo... [8.06 ms]
+    S--xA: error (isError=true): Error executing tool pedidos_por_puesto: Estado desconocido 'ENVIADO'. Valo... [5.63 ms]
     A->>S: tools/call pedidos_por_puesto(puesto_id='P12', estado='PAGADO')
-    S-->>A: resultado (resultType=complete) [5.27 ms]
+    S-->>A: resultado (resultType=complete) [3.70 ms]
     A->>S: tools/call liquidar_ventas_puesto(puesto_id='P12')
-    S-->>A: resultado (resultType=complete) [6.49 ms]
+    S-->>A: resultado (resultType=complete) [4.16 ms]
     A->>H: ¿Apruebas registrar_pedido_borrador?
     H-->>A: Sí (aprobado)
     A->>S: tools/call registrar_pedido_borrador(puesto_id='P12', producto_id='PRD-01', cantidad=2, distrito='Cercado', alias_cliente='CLI-ANON-10')
-    S-->>A: resultado (resultType=complete) [1659.22 ms]
+    S-->>A: resultado (resultType=complete) [3.60 ms]

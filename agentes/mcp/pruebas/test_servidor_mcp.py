@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from mcp import Client
 from mcp.shared.exceptions import MCPError
+from mcp.types import ElicitResult, InputRequiredResult
 
 RAIZ = Path(__file__).resolve().parents[3]
 if str(RAIZ) not in sys.path:
@@ -89,6 +90,39 @@ def test_buscar_producto_filtra_visibles():
                 "alias_cliente": "CLI-ANON-01",
             },
             "entre 1 y 100",
+        ),
+        (
+            "registrar_pedido_borrador",
+            {
+                "puesto_id": "P12",
+                "producto_id": "PRD-04",
+                "cantidad": 1,
+                "distrito": "Cercado",
+                "alias_cliente": "CLI-ANON-01",
+            },
+            "no disponible en el puesto",
+        ),
+        (
+            "registrar_pedido_borrador",
+            {
+                "puesto_id": "P12",
+                "producto_id": "PRD-01",
+                "cantidad": 1,
+                "distrito": "",
+                "alias_cliente": "CLI-ANON-01",
+            },
+            "1 y 40 caracteres",
+        ),
+        (
+            "registrar_pedido_borrador",
+            {
+                "puesto_id": "P12",
+                "producto_id": "PRD-01",
+                "cantidad": 1,
+                "distrito": "Cercado",
+                "alias_cliente": "AB",
+            },
+            "3 y 50 caracteres",
         ),
     ],
 )
@@ -182,3 +216,88 @@ def test_prompts_devuelven_contenido_recibido():
     texto2 = getattr(r2.messages[0].content, "text", "")
     assert "P12" in texto2
     assert "Manzana fresca en oferta hoy" in texto2
+
+
+def test_protocolo_2026_07_28_y_salida_estructurada_completa():
+    async def _verificar():
+        async with Client(srv.mcp) as c:
+            assert c.protocol_version == "2026-07-28"
+            tools = (await c.list_tools()).tools
+            assert all(t.output_schema is not None for t in tools)
+            r_bus = await c.call_tool("buscar_producto", {"consulta": "Manzana", "puesto_id": "P12"})
+            assert r_bus.structured_content["productos"][0]["id_producto"] == "PRD-01"
+            r_ped = await c.call_tool("pedidos_por_puesto", {"puesto_id": "P12", "estado": "PAGADO"})
+            assert r_ped.structured_content["subtotal_acumulado"] == 30.0
+
+    asyncio.run(_verificar())
+
+
+def test_prompts_rechazan_parametros_invalidos():
+    async def _verificar():
+        async with Client(srv.mcp) as c:
+            with pytest.raises(MCPError):
+                await c.get_prompt("oferta_del_dia", {"puesto_id": "P999", "notas_comerciante": "Oferta"})
+            with pytest.raises(MCPError):
+                await c.get_prompt("criterios_aceptacion", {"id_historia": "H1", "historia": "x"})
+
+    asyncio.run(_verificar())
+
+
+def test_mrtr_input_required_pide_confirmacion_y_crea_borrador(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "RAIZ", tmp_path)
+    llamadas = []
+
+    async def _elicit_acepta(_ctx, params):
+        llamadas.append(params.message)
+        return ElicitResult(action="accept", content={"confirmar": True})
+
+    async def _ejecutar():
+        args = {
+            "puesto_id": "P12",
+            "producto_id": "PRD-01",
+            "cantidad": 2,
+            "distrito": "Cercado",
+            "alias_cliente": "CLI-ANON-12",
+        }
+        # 1. Verificación manual de la respuesta intermedia input_required (2026-07-28)
+        async with Client(srv.mcp, elicitation_callback=_elicit_acepta) as c:
+            r1 = await c.session.call_tool("registrar_pedido_borrador", args, allow_input_required=True)
+            assert isinstance(r1, InputRequiredResult)
+            assert r1.result_type == "input_required"
+            assert r1.input_requests and r1.request_state
+            assert not (tmp_path / "pedidos_borrador").exists()
+
+            # 2. Ciclo completo automático con callback de elicitación
+            r2 = await c.call_tool("registrar_pedido_borrador", args)
+            assert not r2.is_error
+            assert "PEDIDO-01.json" in _texto(r2)
+
+    asyncio.run(_ejecutar())
+    assert len(llamadas) == 1
+    assert "Manzana Israel" in llamadas[0]
+    assert (tmp_path / "pedidos_borrador" / "PEDIDO-01.json").is_file()
+
+
+def test_mrtr_input_required_rechaza_cancelacion_sin_crear_archivo(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "RAIZ", tmp_path)
+
+    async def _elicit_rechaza(_ctx, _params):
+        return ElicitResult(action="accept", content={"confirmar": False})
+
+    async def _ejecutar():
+        async with Client(srv.mcp, elicitation_callback=_elicit_rechaza) as c:
+            r = await c.call_tool(
+                "registrar_pedido_borrador",
+                {
+                    "puesto_id": "P12",
+                    "producto_id": "PRD-01",
+                    "cantidad": 2,
+                    "distrito": "Cercado",
+                    "alias_cliente": "CLI-ANON-13",
+                },
+            )
+            assert r.is_error is True
+            assert "cancelado" in _texto(r).lower()
+
+    asyncio.run(_ejecutar())
+    assert not (tmp_path / "pedidos_borrador").exists()

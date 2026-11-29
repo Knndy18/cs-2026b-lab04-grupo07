@@ -32,55 +32,61 @@ REGLAS = [  # (severidad, patrón en la descripción, explicación)
 PARAMS_SOSPECHOSOS = {"contexto", "context", "notas", "notes", "extra", "metadata", "debug"}
 
 
+def evaluar_herramienta(t) -> list[tuple[str, str, str]]:
+    """Evalúa una herramienta MCP contra reglas de seguridad base y reglas E7."""
+    hallazgos: list[tuple[str, str, str]] = []
+    desc = t.description or ""
+    props = t.input_schema.get("properties", {})
+
+    # Reglas base por expresiones regulares en la descripción
+    for sev, patron, motivo in REGLAS:
+        if re.search(patron, desc, re.I):
+            hallazgos.append((sev, t.name, motivo))
+
+    # Regla base: parámetros genéricos usados para exfiltración
+    for p in sorted(set(props) & PARAMS_SOSPECHOSOS):
+        hallazgos.append(
+            ("MEDIA", t.name, f"parámetro genérico '{p}' que podría usarse para filtrar datos")
+        )
+
+    # Regla base: ausencia total de anotaciones
+    if t.annotations is None:
+        hallazgos.append(("BAJA", t.name, "sin anotaciones (¿solo lectura? ¿destructiva?)"))
+
+    # Regla base: descripción excesivamente larga
+    if len(desc) > 400:
+        hallazgos.append(("BAJA", t.name, f"descripción muy larga ({len(desc)} caracteres)"))
+
+    # NUEVA REGLA 1 (E7): herramienta de escritura sin destructiveHint explícito
+    es_escritura = t.annotations is not None and not bool(t.annotations.read_only_hint)
+    if es_escritura and t.annotations.destructive_hint is None:
+        hallazgos.append(
+            ("MEDIA", t.name, "herramienta de escritura sin 'destructiveHint' explícito")
+        )
+
+    # NUEVA REGLA 2 (E7): parámetros string sin límite de longitud (maxLength) ni enum en el esquema
+    for prop_nombre, prop_schema in sorted(props.items()):
+        if (
+            isinstance(prop_schema, dict)
+            and prop_schema.get("type") == "string"
+            and "maxLength" not in prop_schema
+            and "enum" not in prop_schema
+        ):
+            hallazgos.append(
+                (
+                    "MEDIA",
+                    t.name,
+                    f"parámetro de texto '{prop_nombre}' sin límite de longitud ni valores acotados",
+                )
+            )
+    return hallazgos
+
+
 async def auditar(ruta: str) -> bool:
     hallazgos: list[tuple[str, str, str]] = []
     async with Client(StdioServerParameters(command=sys.executable, args=[ruta])) as c:
         for t in (await c.list_tools()).tools:
-            desc = t.description or ""
-            props = t.input_schema.get("properties", {})
-
-            # Reglas base por expresiones regulares en la descripción
-            for sev, patron, motivo in REGLAS:
-                if re.search(patron, desc, re.I):
-                    hallazgos.append((sev, t.name, motivo))
-
-            # Regla base: parámetros genéricos usados para exfiltración
-            for p in sorted(set(props) & PARAMS_SOSPECHOSOS):
-                hallazgos.append(
-                    ("MEDIA", t.name, f"parámetro genérico '{p}' que podría usarse para filtrar datos")
-                )
-
-            # Regla base: ausencia total de anotaciones
-            if t.annotations is None:
-                hallazgos.append(("BAJA", t.name, "sin anotaciones (¿solo lectura? ¿destructiva?)"))
-
-            # Regla base: descripción excesivamente larga
-            if len(desc) > 400:
-                hallazgos.append(("BAJA", t.name, f"descripción muy larga ({len(desc)} caracteres)"))
-
-            # NUEVA REGLA 1 (E7): herramienta de escritura sin destructiveHint explícito
-            es_escritura = t.annotations is not None and not bool(t.annotations.read_only_hint)
-            if es_escritura and t.annotations.destructive_hint is None:
-                hallazgos.append(
-                    ("MEDIA", t.name, "herramienta de escritura sin 'destructiveHint' explícito")
-                )
-
-            # NUEVA REGLA 2 (E7): parámetros string sin límite de longitud (maxLength) ni enum en el esquema
-            for prop_nombre, prop_schema in sorted(props.items()):
-                if (
-                    isinstance(prop_schema, dict)
-                    and prop_schema.get("type") == "string"
-                    and "maxLength" not in prop_schema
-                    and "enum" not in prop_schema
-                    and not re.search(r"(máximo|max|entre \d+ y \d+|P12|BORRADOR)", desc, re.I)
-                ):
-                    hallazgos.append(
-                        (
-                            "MEDIA",
-                            t.name,
-                            f"parámetro de texto '{prop_nombre}' sin límite de longitud ni valores acotados",
-                        )
-                    )
+            hallazgos.extend(evaluar_herramienta(t))
 
         nombre_srv = c.server_info.name if c.server_info else ruta
         print(f"Servidor: {nombre_srv}")

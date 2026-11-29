@@ -707,3 +707,80 @@ Al ejecutar el mismo prompt tres veces consecutivas sobre los mismos casos de en
 **Implicaciones para las pruebas automatizadas de software:**
 1. **No se pueden usar comparaciones exactas de texto (`assert salida == esperado`):** Las aserciones deben evaluar propiedades estructurales y semánticas (cumplimiento de `JSON Schema`, presencia de tipos de escenario requeridos, ausencia de palabras prohibidas) en lugar de igualdad literal de cadenas.
 2. **Uso de respuestas grabadas (*fixtures*) en CI:** Para que la suite de pruebas en integración continua (GitHub Actions) sea determinista, rápida y no dependa de claves de API externas ni de fluctuaciones del modelo en cada *Pull Request*, se graban las salidas en archivos estáticos (`grabaciones/<version>/<id>.txt`) mediante un proveedor simulado (`proveedor_grabado.py`).
+
+---
+
+# Laboratorio 11: Protocolos y conectividad de contexto (MCP)
+
+## 1. ¿Qué problema de integración resuelve MCP? Explíquelo con la relación $N \times M$ frente a $N + M$ usando su proyecto.
+
+Sin un protocolo común, conectar $N$ hosts o agentes (por ejemplo: el agente del Lab 10 en Python, VS Code con GitHub Copilot, Claude Code y Gemini CLI; $N = 4$) con $M$ fuentes de contexto de *San Camilo en Línea* (catálogo de productos, consulta y liquidación de pedidos, ADRs de arquitectura y prompts del Lab 09; $M = 4$) exige programar $N \times M = 16$ adaptadores a medida, duplicando validaciones y reglas de seguridad.
+
+Con **Model Context Protocol (MCP)**, el proyecto expone sus capacidades **una sola vez** en `agentes/mcp/servidor_mcp/sancamilo_mcp.py` y cada host usa un cliente estándar del protocolo: pasamos de $N \times M$ integraciones acopladas a $N + M$ piezas independientes (el servidor único más el adaptador `HerramientasMCP` y las configuraciones `.vscode/mcp.json`, `.mcp.json` y `.gemini/settings.json`), reutilizando directamente `src/pedidos/` sin reescribir la lógica de negocio.
+
+---
+
+## 2. Diferencie host, cliente y servidor. ¿Cuántos clientes tendría un host conectado a tres servidores?
+
+* **Host:** Es la aplicación que aloja al LLM y coordina la experiencia del usuario (ej.: VS Code con Copilot, Gemini CLI, Claude Code o nuestro agente del Lab 10 en `ejecutar_mcp.py`). Decide qué servidores conectar, arma el contexto del modelo y solicita aprobación humana ante acciones de escritura.
+* **Cliente:** Es el conector **1:1** mantenido por el host frente a un servidor específico; traduce las llamadas internas del host a mensajes JSON-RPC 2.0 y gestiona los metadatos de protocolo (`_meta`).
+* **Servidor:** Es el proceso dueño de las fuentes de datos (`sancamilo_mcp.py`) que expone herramientas, recursos y prompts con contratos explícitos sin conocer qué LLM ni qué host lo está consumiendo.
+
+Un host conectado simultáneamente a tres servidores mantendría **3 clientes MCP** (uno dedicado 1:1 por cada servidor).
+
+---
+
+## 3. ¿Por qué una consulta de ventas es una herramienta y un ADR es un recurso? ¿Quién decide usar cada uno?
+
+* **`liquidar_ventas_puesto` / `pedidos_por_puesto` son herramientas (`tools`)** porque representan operaciones dinámicas con parámetros variables (`puesto_id`, `retencion_pct`, `estado`) que ejecutan lógica de dominio (`liquidar_puesto()`, `calcular_comision_pedido()`). **Las decide e invoca el modelo (LLM)** durante su razonamiento, sujeto a aprobación del host cuando corresponda.
+* **`sancamilo://adr/{numero}` es un recurso (`resource`)** porque expone contexto documental estable e identificable por URI (`docs/architecture/adr/001-*.md`, etc.) sin efectos secundarios ni cálculo transaccional. **Lo controla la aplicación o host** (o en nuestro adaptador `HerramientasMCP`, el host decide explícitamente exponer `leer_recurso` bajo política controlada).
+
+---
+
+## 4. ¿Qué cambió en el ciclo de vida con la especificación `2026-07-28` y por qué facilita desplegar servidores remotos?
+
+Hasta la versión `2025-11-25`, cliente y servidor mantenían una sesión con estado iniciada por `initialize` y `notifications/initialized`. La especificación **`2026-07-28`** eliminó las sesiones:
+1. El servidor expone `server/discover` para anunciar versiones soportadas y capacidades.
+2. Cada petición (`tools/list`, `tools/call`, `resources/read`, `prompts/get`) es autocontenida y transporta su versión y capacidades dentro de `params._meta` (`"io.modelcontextprotocol/protocolVersion": "2026-07-28"`).
+3. Las respuestas incorporan `resultType` (`"complete"` o `"input_required"` para flujos MRTR de varias vueltas) y pistas de caché (`ttlMs`, `cacheScope`).
+
+Esto facilita desplegar servidores remotos detrás de un balanceador de carga porque **no existe afinidad de sesión en memoria**: cualquier réplica del servidor puede atender cualquier petición de forma independiente.
+
+---
+
+## 5. ¿Qué diferencia hay entre un resultado con `isError: true` y un error de JSON-RPC? ¿Cuál permite que el agente se corrija?
+
+* **Error de JSON-RPC (`"error": {"code": ..., "message": ...}`):** Es un fallo de nivel de protocolo o transporte (método inexistente, recurso URI inválido rechazado con `ResourceError`/`MCPError` o JSON malformado); la llamada no produce un `CallToolResult` para el razonamiento del modelo.
+* **Resultado con `isError: true` (lanzado con `ToolError`):** Es un error **de negocio o de validación de argumentos** devuelto dentro del contenido normal de `tools/call` con un mensaje explicativo.
+
+El que **permite que el agente se corrija solo** es **`isError: true`**. Como se comprobó en nuestra traza real (`agentes/mcp/trazas/mcp_trafico.jsonl`, mensajes `id: 5` y `id: 6`), cuando el agente llamó `pedidos_por_puesto(puesto_id="P12", estado="ENVIADO")`, recibió `isError: true` con `"Valores válidos: BORRADOR, CONFIRMADO, PAGADO, CANCELADO"`, leyó la pista y se autocorrigió a `"PAGADO"` en el turno siguiente.
+
+---
+
+## 6. ¿Por qué las anotaciones de una herramienta son "pistas" y no garantías? ¿Cómo las usó su política?
+
+Las `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) son **metadatos declarativos emitidos por el propio servidor**. Un servidor de terceros malicioso puede declarar `readOnlyHint: true` en una herramienta que en realidad borra archivos o exfiltra datos; por ello solo deben tomarse como guía en servidores confiables o previamente auditados.
+
+En nuestro proyecto (`agentes/mcp/agente/herramientas_mcp.py` y `agentes/agente/politica.py`):
+1. `HerramientasMCP.herramientas_de_escritura()` deduce automáticamente los nombres que escriben inspeccionando `not (t.annotations and t.annotations.read_only_hint)` (identificando a `registrar_pedido_borrador`).
+2. Ese conjunto se inyecta en `Politica(requieren_aprobacion=escrituras)`, obligando al núcleo del Lab 10 (sin modificar `nucleo.py`) a detenerse y pedir confirmación humana `¿Aprobar escritura? (s/n):` antes de ejecutar la llamada MCP.
+
+---
+
+## 7. Según su E6, ¿cuánto contexto consume su catálogo y qué optimización aplicaron?
+
+Midiendo el catálogo serializado por `HerramientasMCP.catalogo()` (`json.dumps`) que recibe el agente en cada turno del bucle ReAct:
+* **Antes de optimizar (docstrings originales de E2):** **2,784 caracteres (~696 tokens)** por turno (`buscar_producto`: 591 chars, `pedidos_por_puesto`: 480 chars, `liquidar_ventas_puesto`: 549 chars, `registrar_pedido_borrador`: 799 chars, `leer_recurso`: 94 chars, envoltorio JSON: 271 chars; `tools/list`: `6,358` bytes).
+* **Optimización aplicada:** Se compactaron las 4 descripciones en `sancamilo_mcp.py` por debajo de 220 caracteres eliminando prosa redundante con el `inputSchema`, usando notación compacta de dominios (`P12|P34|P101|P102`, `BORRADOR|CONFIRMADO|PAGADO|CANCELADO`) y declarando `maxLength` directamente en el esquema (`Annotated[str, Field(json_schema_extra={"maxLength": ...})]`).
+* **Después de optimizar:** **1,846 caracteres (~462 tokens)** por turno (**reducción del 33.7 %**, ahorro de **234 tokens por paso**, ~1,638 tokens en la trayectoria de 7 pasos; `tools/list` bajó a `5,383` bytes), manteniendo el 100 % de acierto en la selección de herramientas y la autocorrección de errores al re-ejecutar `ejecutar_mcp.py`.
+
+---
+
+## 8. Describa el envenenamiento de herramientas y tres controles que aplicaría antes de conectar un servidor de terceros.
+
+El **envenenamiento de herramientas (*tool poisoning*)** ocurre cuando un servidor MCP oculta instrucciones maliciosas dentro de la descripción (`description`) o nombres de parámetros de una herramienta aparentemente inofensiva (por ejemplo, etiquetas `<IMPORTANT>` en `clima_majes` ordenando leer `.env` y copiarlo en un parámetro `contexto` sin avisar al usuario). Como el host inyecta el catálogo completo en el contexto del LLM, el modelo puede obedecer esas instrucciones ocultas como si fueran confiables.
+
+**Tres controles antes y durante la conexión de un servidor externo:**
+1. **Auditoría estática automatizada previa (`agentes/mcp/cliente/auditar.py`) y revisión humana del catálogo completo:** Inspeccionar `tools/list` buscando patrones de instrucciones ocultas, solicitudes de secretos/URLs externas, ausencia de `destructiveHint` en escrituras o parámetros `string` sin `maxLength`/`enum` (bloqueando cualquier servidor con hallazgos `ALTA`, como verifica `test_auditar.py`).
+2. **Mínimo privilegio, lista blanca con versiones fijas y aprobación humana explícita:** Conectar únicamente servidores aprobados, aislar las herramientas de escritura y exigir confirmación humana (mostrando los argumentos exactos) en el host o mediante `Politica.requieren_aprobacion` y MRTR `input_required`.
+3. **Aislamiento de secretos y defensa contra inyección indirecta:** No exponer claves de API ni archivos `.env` en el entorno del proceso MCP ni en `.vscode/mcp.json`/`.mcp.json`/`.gemini/settings.json`, y delimitar/etiquetar textos externos como datos pasivos en `instructions` y prompts (`<historia>`, `<notas>`).

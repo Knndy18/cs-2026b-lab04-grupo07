@@ -35,10 +35,10 @@ Se decide exponer el dominio de *San Camilo en Línea* mediante un **servidor MC
 * Para integrar el servidor con el agente del Laboratorio 10 sin alterar su bucle ReAct ni su validador de contrato, se aplica el patrón **Adapter** en `agentes/mcp/agente/herramientas_mcp.py`.
 
 ### 2.3 Controles de seguridad implementados
-1. **Anotaciones explícitas y aprobación humana:** Las 3 herramientas de consulta declaran `read_only_hint=True, open_world_hint=False`, mientras que `registrar_pedido_borrador` declara `read_only_hint=False, destructive_hint=False`. Tanto el adaptador del agente (`herramientas_de_escritura()`) como el host real interceptan esta herramienta para exigir aprobación humana previa.
-2. **Validación estricta de dominio y errores recuperables:** Toda entrada fuera de dominio o rango lanza `ToolError` (`isError: true`), permitiendo que el modelo se autocorrija sin abortar la ejecución.
+1. **Anotaciones explícitas, HITL y MRTR (`input_required`):** Las 3 herramientas de consulta declaran `read_only_hint=True, open_world_hint=False`, mientras que `registrar_pedido_borrador` declara `read_only_hint=False, destructive_hint=False`. El adaptador del agente (`herramientas_de_escritura()`) exige aprobación humana en consola y, cuando el cliente `2026-07-28` soporta elicitación, el servidor emite `InputRequiredResult` (`resultType: "input_required"`) mediante `ConfirmacionBorrador` antes de escribir en disco.
+2. **Validación estricta de dominio y errores recuperables:** Toda entrada fuera de dominio o rango (incluyendo validación en prompts y `maxLength` publicado en `inputSchema`) lanza `ToolError` (`isError: true`) o error de parámetros, permitiendo que el modelo se autocorrija sin abortar la ejecución.
 3. **Protección contra *path traversal*:** El recurso `sancamilo://adr/{numero}` valida `^\d{3}$` y comprueba `archivo.resolve().is_relative_to(adr_dir)`.
-4. **Auditoría preventiva de catálogos:** Se incorpora el auditor estático `cliente/auditar.py` (ampliado con reglas de `destructiveHint` y cotas de longitud) para inspeccionar servidores propios y de terceros antes de conectarlos.
+4. **Auditoría preventiva de catálogos:** Se incorpora el auditor estático `cliente/auditar.py` (ampliado con reglas de `destructiveHint` y cotas `maxLength`/`enum` cubiertas por `test_auditar.py`) para inspeccionar servidores propios y de terceros antes de conectarlos.
 
 ---
 
@@ -55,9 +55,9 @@ Se decide exponer el dominio de *San Camilo en Línea* mediante un **servidor MC
 ## 4. Consecuencias
 
 ### Positivas
-* **Reutilización $N + M$:** El mismo servidor `sancamilo_mcp.py` funciona tanto con el agente propio del Lab 10 como con hosts reales (VS Code / Copilot) sin modificar la lógica de negocio.
-* **Observabilidad y bajo costo de contexto:** El tráfico JSON-RPC puede auditarse línea por línea (`espia.py`) y tras optimizar las descripciones del catálogo se redujo el consumo por turno en **38.6 %** (de ~905 a ~556 tokens).
+* **Reutilización $N + M$:** El mismo servidor `sancamilo_mcp.py` funciona tanto con el agente propio del Lab 10 como con hosts reales (VS Code / Copilot, Claude Code, Gemini CLI, Antigravity) sin modificar la lógica de negocio.
+* **Observabilidad y bajo costo de contexto:** El tráfico JSON-RPC puede auditarse línea por línea (`espia.py`) y tras optimizar las descripciones del catálogo se redujo el consumo por turno en **33.7 %** (de `2,784` a `1,846` caracteres, ~696 a ~462 tokens en `HerramientasMCP.catalogo()`, y de `6,358` a `5,383` bytes en `tools/list`).
 
 ### Negativas / Compromisos
-* **Latencia de arranque en frío (`cold start`):** Cada invocación por `stdio` requiere iniciar el intérprete Python e importar los módulos de dominio (~1.18 s en `server/discover`), aunque las llamadas posteriores toman entre 4.7 ms y 8.4 ms.
+* **Latencia de arranque en frío (`cold start`):** Cada invocación por `stdio` requiere iniciar el intérprete Python e importar los módulos de dominio (`~2.18 s` en `server/discover`), aunque las llamadas posteriores toman entre `2.16 ms` y `5.63 ms`.
 * **Confianza en anotaciones:** Las `ToolAnnotations` son metadatos informativos del servidor; conectar servidores externos sigue requiriendo auditoría previa con `auditar.py` y revisión humana.

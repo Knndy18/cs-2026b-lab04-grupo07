@@ -28,7 +28,7 @@ El servidor `sancamilo` expone **4 herramientas** (en orden determinista: 3 de s
 
 ## 2. Especificación Previa de Herramientas
 
-> Las descripciones (docstrings) indicadas en esta sección se copiarán textualmente en `agentes/mcp/servidor_mcp/sancamilo_mcp.py`, garantizando que el modelo pueda seleccionar cada herramienta y corregir argumentos erróneos sin leer el código fuente.
+> Las descripciones base diseñadas en E1 se implementaron inicialmente en `agentes/mcp/servidor_mcp/sancamilo_mcp.py` y posteriormente se compactaron en **E6** (manteniendo las mismas firmas, reglas, `maxLength` en `inputSchema` y `ToolError` descritos abajo) para reducir el costo de contexto sin perder claridad ni capacidad de autocorrección.
 
 ### 2.1. `buscar_producto` (Solo lectura)
 
@@ -118,7 +118,7 @@ El servidor `sancamilo` expone **4 herramientas** (en orden determinista: 3 de s
   - `cantidad: int` (obligatorio, entero en `[1, 100]` y `<= stock_disponible`)
   - `distrito: str` (obligatorio, `1..40` caracteres; tarifas base del dominio para `Cercado`, `Yanahuara`, `Cayma` y tarifa general para otros distritos)
   - `alias_cliente: str` (obligatorio, `3..50` caracteres tras `.strip()`, solo identificador anonimizado)
-- **Retorno:** `str` con la ruta relativa creada, por ejemplo `"Creado pedidos_borrador/PEDIDO-01.json (estado BORRADOR, total S/ 22.00)"`.
+- **Retorno:** `str` con la ruta relativa creada, por ejemplo `"Creado pedidos_borrador/PEDIDO-01.json (estado BORRADOR, subtotal S/ 9.00)"`. Además, si el cliente declara soporte de elicitación (`2026-07-28`), solicita confirmación en dos vueltas (`input_required`) mediante `ConfirmacionBorrador` antes de escribir en disco.
 - **Errores recuperables previstos (`ToolError`):**
   - `puesto_id` inválido: `"Puesto desconocido '<puesto_id>'. Valores válidos: P12, P34, P101, P102."`
   - `producto_id` inexistente o de otro puesto: `"Producto '<producto_id>' no disponible en el puesto '<puesto_id>'. Consulte buscar_producto primero."`
