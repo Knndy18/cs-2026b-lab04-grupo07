@@ -1,3 +1,4 @@
+
 [project]
 name = "san-camilo-en-linea"
 version = "0.7.0"
@@ -9,3 +10,12 @@ testpaths = ["tests", "agentes/pruebas_agente", "agentes/mcp/pruebas"]
 pythonpath = [".", "src"]
 addopts = "-v --tb=short"
 
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "S", "C90"]
+ignore = ["S101"]          # assert es válido en pruebas
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10

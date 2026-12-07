@@ -1,0 +1,21 @@
+name: compuertas-de-calidad
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  calidad:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar herramientas de calidad
+        run: pip install pytest pytest-cov ruff bandit radon import-linter mcp
+      - name: Ejecutar suite general de pruebas
+        run: python -m pytest -q
+      - name: Verificar compuertas del módulo de reportes
+        run: python calidad/verificar.py src.pedidos.reportes

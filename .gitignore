@@ -23,6 +23,7 @@ venv.bak/
 .pytest_cache/
 .coverage
 .coverage.*
+trazas/.cov.json
 htmlcov/
 .tox/
 .nox/

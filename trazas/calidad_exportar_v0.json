@@ -1,0 +1,42 @@
+{
+ "Dependencias aprobadas": {
+  "ok": false,
+  "detalle": "no aprobadas: pickle, subprocess",
+  "valor": null
+ },
+ "Pruebas": {
+  "ok": false,
+  "detalle": "0 pasan, 19 fallan",
+  "valor": 0
+ },
+ "Cobertura": {
+  "ok": false,
+  "detalle": "82 % (mínimo 85 %)",
+  "valor": 81.81818181818181
+ },
+ "Ruff (estilo y errores)": {
+  "ok": false,
+  "detalle": "5 hallazgo(s)",
+  "valor": 5
+ },
+ "Bandit (seguridad)": {
+  "ok": false,
+  "detalle": "B403 (LOW), B404 (LOW), B602 (LOW), B607 (LOW)",
+  "valor": 4
+ },
+ "Radon (complejidad)": {
+  "ok": false,
+  "detalle": "máximo C (CC=16)",
+  "valor": 16
+ },
+ "Secretos en el código": {
+  "ok": true,
+  "detalle": "0 posible(s) secreto(s)",
+  "valor": null
+ },
+ "Frontera arquitectónica": {
+  "ok": false,
+  "detalle": "cruces prohibidos: src.pedidos.pagos",
+  "valor": 1
+ }
+}
