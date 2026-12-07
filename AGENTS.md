@@ -20,7 +20,7 @@ Ejecuta:
 ```bash
 python calidad/verificar.py src.pedidos.reportes
 ```
-Verifica 7 compuertas: dependencias aprobadas, pruebas de la historia, cobertura ≥ 85 %, `ruff` (estilo y reglas de seguridad `S`), `bandit` (seguridad), `radon` (complejidad ciclomática máxima B) y ausencia de secretos en el código.
+Verifica 8 compuertas: dependencias aprobadas, pruebas de la historia, cobertura ≥ 85 %, `ruff` (estilo y reglas de seguridad `S`), `bandit` (seguridad), `radon` (complejidad ciclomática máxima B), ausencia de secretos en el código y frontera arquitectónica (`FF-03`, Lab 08).
 
 ## Prohibido
 - Agregar dependencias que no estén en `calidad/dependencias_aprobadas.txt`.

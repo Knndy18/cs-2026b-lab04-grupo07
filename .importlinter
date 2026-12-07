@@ -16,3 +16,12 @@ source_modules =
     pedidos.models
 forbidden_modules =
     pedidos.ia.adaptadores
+
+[importlinter:contract:reportes]
+name = FF-03 Reportes puro sin pasarelas de pago ni SDKs externos (Lab 08)
+type = forbidden
+source_modules =
+    pedidos.reportes
+forbidden_modules =
+    pedidos.pagos
+    pedidos.externos

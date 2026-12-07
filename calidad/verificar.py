@@ -70,7 +70,11 @@ def g_pruebas(modulo: str, archivo: pathlib.Path):
             f"--cov={rel.parent.as_posix()}",
             "--cov-report=json:trazas/.cov.json",
         ],
-        env={**os.environ, "MODULO": modulo, "PYTHONPATH": f"{RAIZ}:{RAIZ / 'src'}"},
+        env={
+            **os.environ,
+            "MODULO": modulo,
+            "PYTHONPATH": os.pathsep.join([str(RAIZ), str(RAIZ / "src")]),
+        },
     )
     resumen = (r.stdout.strip().splitlines() or ["?"])[-1]
     pasadas = int(m.group(1)) if (m := re.search(r"(\d+) passed", resumen)) else 0
@@ -117,6 +121,39 @@ def g_secretos(archivo: pathlib.Path):
     return not hallados, f"{len(hallados)} posible(s) secreto(s)"
 
 
+def g_arquitectura(archivo: pathlib.Path, modulo: str):
+    """Compuerta 8 (Lab 08): prohíbe importar legado (antes), pagos o externos y valida FF-03."""
+    arbol = ast.parse(archivo.read_text(encoding="utf-8"))
+    restringidos = {"antes", "pagos", "externos"}
+    actual = modulo.split(".")[-1]
+    cruces = set()
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Import):
+            candidatos = [alias.name for alias in nodo.names]
+        elif isinstance(nodo, ast.ImportFrom):
+            base = nodo.module or ""
+            candidatos = [f"{base}.{alias.name}" if base else alias.name for alias in nodo.names]
+        else:
+            continue
+        for ruta in candidatos:
+            partes = [p for p in ruta.split(".") if p and p not in {"src", "pedidos"}]
+            prohibido = next((p for p in partes if p in restringidos), None)
+            if prohibido and actual != prohibido:
+                cruces.add(ruta)
+    if cruces:
+        return False, f"cruces prohibidos: {', '.join(sorted(cruces))}", len(cruces)
+    if modulo == "src.pedidos.reportes" and (RAIZ / ".importlinter").exists():
+        cmd = (
+            "import sys; from importlinter.cli import lint_imports_command; "
+            "sys.exit(lint_imports_command(['--contract=reportes'], standalone_mode=False))"
+        )
+        r = correr([sys.executable, "-c", cmd], env={**os.environ, "PYTHONPATH": str(RAIZ / "src")})
+        if r.returncode != 0:
+            return False, "contrato FF-03 incumplido (import-linter)", 1
+        return True, "contrato FF-03 cumplido (0 cruces prohibidos)", 0
+    return True, "sin cruces prohibidos (AST)", 0
+
+
 def verificar(modulo: str) -> bool:
     spec = importlib.util.find_spec(modulo)
     archivo = pathlib.Path(spec.origin) if spec and spec.origin else None
@@ -131,6 +168,7 @@ def verificar(modulo: str) -> bool:
         "Bandit (seguridad)": g_bandit(archivo),
         "Radon (complejidad)": g_radon(archivo),
         "Secretos en el código": g_secretos(archivo),
+        "Frontera arquitectónica": g_arquitectura(archivo, modulo),
     }
     print(f"\nCompuertas de calidad · {modulo}")
     for nombre, (ok, detalle, *_) in compuertas.items():
