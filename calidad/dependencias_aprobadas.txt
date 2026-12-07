@@ -1,0 +1,21 @@
+# Biblioteca estándar de Python usada en el proyecto y paquetes/módulos aprobados por el equipo
+ast
+asyncio
+collections
+csv
+dataclasses
+datetime
+importlib
+io
+json
+math
+os
+pathlib
+re
+sys
+typing
+uuid
+src
+pedidos
+pytest
+mcp
