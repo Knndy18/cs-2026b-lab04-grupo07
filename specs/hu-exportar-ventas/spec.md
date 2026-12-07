@@ -38,7 +38,7 @@ Y los montos de pedidos "BORRADOR", "CONFIRMADO", "CANCELADO" o de "P34" no alte
 
 ### Escenario 3: Protección contra inyección de fórmulas en nombres de productos (Seguridad OWASP CSV Injection)
 ```gherkin
-Dado que un pedido pagado del puesto "P12" contiene un producto cuyo nombre inicia con "=", "+", "-" o "@" (por ejemplo "=HYPERLINK(\"[http://malicioso.invalid](http://malicioso.invalid)\")")
+Dado que un pedido pagado del puesto "P12" contiene un producto cuyo nombre inicia con "=", "+", "-" o "@" (por ejemplo "=HYPERLINK(\"http://malicioso.invalid\")")
 Cuando exporto el resumen de ventas del puesto "P12"
 Entonces el nombre del producto se escribe precedido por un apóstrofo simple (') en la celda CSV
 De modo que Excel o LibreOffice lo traten estrictamente como texto plano y nunca como fórmula
