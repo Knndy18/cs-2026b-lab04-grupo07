@@ -81,6 +81,7 @@ flowchart TB
 - [ADR-005: Capa de IA — Strategy, Decorator y Chain of Responsibility](docs/architecture/adr/005-capa-ia-guardrails.md)
 - [ADR-010: Sistema agéntico y máquina de estados](docs/architecture/adr/010-sistema-agentico.md)
 - [ADR-011: Exposición del dominio mediante servidor MCP](docs/architecture/adr/011-servidor-mcp.md)
+- [ADR-012: Política de uso de IA en el desarrollo](docs/architecture/adr/012-uso-de-ia.md)
 
 ## Trazabilidad y entregables
 
@@ -539,6 +540,35 @@ sequenceDiagram
 * **Documentación técnica del Lab 11:** [Catálogo E1](agentes/mcp/diseno/catalogo-mcp.md) | [Evidencias Inspector E3](agentes/mcp/pruebas/inspector.md) | [Uso en host E5](agentes/mcp/uso-en-host.md) | [Protocolo y métricas E6](agentes/mcp/protocolo.md) | [Seguridad y auditoría E7](agentes/mcp/seguridad.md) | [Bitácora IA E7](agentes/mcp/bitacora-ia.md) | [ADR-011](docs/architecture/adr/011-servidor-mcp.md) | [Cuestionario Lab 11](Cuestionarios.md#laboratorio-11-protocolos-y-conectividad-de-contexto-mcp)
 
 ---
+
+## Desarrollo asistido por IA (Lab 12)
+
+En este laboratorio se construyó la historia de usuario para exportar el resumen de ventas de un puesto usando el asistente Antigravity en modo agente bajo las reglas de [AGENTS.md](AGENTS.md) y el prompt reutilizable [implementar-tarea.prompt.md](.github/prompts/implementar-tarea.prompt.md).
+
+### Flujo seguido
+
+1. Se definió la especificación en Gherkin, el plan técnico y las tareas en [specs/hu-exportar-ventas](specs/hu-exportar-ventas).
+2. Se escribieron primero las 19 pruebas en rojo en [test_exportar_ventas.py](tests/test_exportar_ventas.py).
+3. Se implementó la lógica mínima por tareas en [reportes.py](src/pedidos/reportes.py) reutilizando `liquidar_puesto` y protegiendo celdas contra inyección de fórmulas CSV.
+4. Se ejecutaron las 8 compuertas de [verificar.py](calidad/verificar.py) y el workflow de integración continua [calidad.yml](.github/workflows/calidad.yml).
+
+### Compuertas de la historia de usuario
+
+| Versión evaluada | Compuertas aprobadas | Pruebas aprobadas | Hallazgos principales |
+|---|---|---|---|
+| `borrador_ia.exportar_v0` con prompt vago | 1 / 8 | 0 / 19 | Importa `pickle` y `subprocess`, supera complejidad B y cruza frontera hacia `pagos` |
+| `borrador_ia.exportar_v1` con limpieza básica | 7 / 8 | 10 / 19 | Pasa análisis estático pero omite saneamiento de fórmulas CSV y rangos |
+| `src.pedidos.reportes` con flujo completo | 8 / 8 | 19 / 19 | Cobertura 100 %, 0 hallazgos en `ruff` y `bandit`, cumple contrato `FF-03` |
+
+![Comparación de compuertas entre prompt vago y flujo con especificación](docs/lab12/figuras/compuertas-comparacion.png)
+
+### Resultado del experimento
+
+La comparación técnica muestra que las compuertas y pruebas previas evitan dependencias inventadas, duplicación de reglas y vulnerabilidades que un prompt corto sí introduce. La tabla cruzada de mediciones de tiempo del equipo para las tareas T-A y T-B quedó preparada en [experimento.csv](docs/lab12/experimento.csv) con sus celdas numéricas pendientes de llenado, y el análisis frente a DORA 2025 y METR 2025 se encuentra en [experimento.md](docs/lab12/experimento.md).
+
+* **Documentos del Lab 12** [Sesión IA](docs/lab12/sesion-ia.md) | [Comparación de compuertas](docs/lab12/comparacion-compuertas.md) | [Bitácora IA](docs/lab12/bitacora-ia.md) | [Experimento](docs/lab12/experimento.md) | [ADR-012](docs/architecture/adr/012-uso-de-ia.md)
+
+---
 ## Estado del trabajo
 
 | Entregable | Responsable | Estado |
@@ -617,4 +647,13 @@ sequenceDiagram
 | E7: Auditoría de seguridad (`auditar.py` ampliado y `test_auditar.py`, `seguridad.md`) y `bitacora-ia.md` | Diego | Completado |
 | E8: ADR-011 (`011-servidor-mcp.md`), sección MCP en `README.md`, Cuestionario Lab 11 y etiquetado Git `v1.1-mcp` | Diego | Completado |
 | Reto Opcional (Opción B — MRTR `2026-07-28`): confirmación `input_required` en `registrar_pedido_borrador` | Equipo | Completado |
+| **Laboratorio 12 — Desarrollo asistido por IA** | | |
+| E1: Contexto `AGENTS.md`, `pyproject.toml`, `calidad/` y workflow `calidad.yml` | Diego | Completado |
+| E2: Especificación Gherkin, plan técnico y tareas en `specs/hu-exportar-ventas/` | Diego | Completado |
+| E3: Pruebas TDD en rojo, implementación en `src/pedidos/reportes.py` y `sesion-ia.md` | Kennedy | Completado |
+| E4: Plantilla y lista de revisión del Pull Request | Kennedy | En curso |
+| E5: Octava compuerta `FF-03` y comparativa contra prompt vago | Kennedy | Completado |
+| E6: Plantilla `experimento.csv` y análisis `experimento.md` | Nagin | En curso |
+| E7: Bitácora consolidada en `docs/lab12/bitacora-ia.md` | Nagin | Completado |
+| E8: ADR-012, sección en `README.md` y Pull Request | Nagin | En curso |
 
