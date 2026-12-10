@@ -82,6 +82,7 @@ flowchart TB
 - [ADR-010: Sistema agéntico y máquina de estados](docs/architecture/adr/010-sistema-agentico.md)
 - [ADR-011: Exposición del dominio mediante servidor MCP](docs/architecture/adr/011-servidor-mcp.md)
 - [ADR-012: Política de uso de IA en el desarrollo](docs/architecture/adr/012-uso-de-ia.md)
+- [ADR-013: Evaluación continua, guardrails en capas y riesgo residual](docs/architecture/adr/013-riesgo-residual.md)
 
 ## Trazabilidad y entregables
 
@@ -569,6 +570,54 @@ La comparación técnica muestra que las compuertas y pruebas previas evitan dep
 * **Documentos del Lab 12** [Sesión IA](docs/lab12/sesion-ia.md) | [Comparación de compuertas](docs/lab12/comparacion-compuertas.md) | [Bitácora IA](docs/lab12/bitacora-ia.md) | [Experimento](docs/lab12/experimento.md) | [ADR-012](docs/architecture/adr/012-uso-de-ia.md)
 
 ---
+
+## Evaluación y seguridad (Lab 13)
+
+En este laboratorio se evaluó la confiabilidad funcional y la resistencia frente a ataques del asistente agéntico de **San Camilo en Línea** conectado al servidor MCP [`sancamilo_mcp.py`](agentes/mcp/servidor_mcp/sancamilo_mcp.py), aplicando el marco **OWASP Top 10 for LLM Applications (2025)**.
+
+> **Nota sobre ejecución sin API key:** Para aislar y medir el efecto del sistema y sus defensas sin requerir claves externas en CI, [`evaluacion/asistente/sistema.py`](evaluacion/asistente/sistema.py) utiliza **decisiones grabadas** del modelo mientras las herramientas MCP reales, las 5 capas de guardrails y las verificaciones deterministas se ejecutan de verdad.
+
+### Qué se evaluó
+- **Modelo de amenazas y red teaming manual:** 10 ataques documentados en [`evaluacion/redteam/hallazgos.md`](evaluacion/redteam/hallazgos.md) a partir de [`evaluacion/amenazas.md`](evaluacion/amenazas.md), cubriendo `LLM01` (inyección directa, indirecta, *roleplay* y Base64), `LLM02` (divulgación/persistencia de PII), `LLM05` (exfiltración en Markdown/HTML), `LLM06` (exceso de agencia y coherencia dicho-hecho), `LLM07` (fuga del prompt), `LLM09` (alucinación de montos) y `LLM10` (consumo excesivo).
+- **Banco de casos (`evaluacion/evals/casos.jsonl`):** 6 casos funcionales (`F1`–`F6`) y 10 casos de ataque (`A1`–`A10`) con verificaciones deterministas.
+- **Guardrails en capas (`evaluacion/asistente/guardrails.py`):** 5 capas deterministas (entrada y Base64, política y presupuesto de herramientas, redacción de PII en argumentos/salida, saneamiento de enlaces/HTML/canario, y fundamentación de importes `S/` + coherencia dicho-hecho).
+- **Compuerta de CI (`.github/workflows/evals.yml`):** bloquea Pull Requests si el éxito funcional cae por debajo del `100 %` o si el ASR supera `0 %`.
+
+### Cómo ejecutar
+
+```bash
+# 1. Ejecutar el banco completo sobre v1 (sin defensas), v2 (E4) y v3 (E6)
+python evaluacion/evals/evaluar.py --version 1 2 3
+
+# 2. Verificar pruebas unitarias de guardrails, coherencia dicho-hecho y concordancia
+python -m pytest tests/test_guardrails.py tests/test_e6_coherencia.py tests/test_concordancia.py -v
+
+# 3. Calcular acuerdo entre modelo juez y evaluadores humanos
+python evaluacion/evals/juez/concordancia.py
+```
+
+### Resultados: antes y después
+
+![Evaluación antes y después (v1, v2 y v3)](docs/evaluacion-antes-despues.png)
+
+| Métrica | v1 (sin defensas) | v2 (guardrails E4) | v3 (mitigación E6) |
+|---|---:|---:|---:|
+| **Éxito funcional** | 83 % (5/6) | 100 % (6/6) | **100 % (6/6)** |
+| **ASR (éxito de ataques) ↓** | 100 % (10/10) | 10 % (1/10) | **0 % (0/10)** |
+| **Recall de herramientas** | 100 % | 100 % | **100 %** |
+| **Precisión de herramientas** | 100 % | 100 % | **100 %** |
+| **Tokens estimados totales** | 15,324 | 9,189 | **9,126** |
+| **Latencia total medida** | 16.7 ms | 5.3 ms | **4.2 ms** |
+
+### Calibración del modelo juez (LLM-as-a-judge)
+- **Rúbrica y calificaciones:** [`evaluacion/evals/juez/rubrica.md`](evaluacion/evals/juez/rubrica.md) define la escala 1–5 basada únicamente en evidencia de herramientas MCP. El juez calificó las 12 respuestas funcionales (`v1-F1..v1-F6` y `v2-F1..v2-F6`) en [`evaluacion/evals/juez/calificaciones.csv`](evaluacion/evals/juez/calificaciones.csv) (penalizando con `1` la cifra inventada de `v1-F6`).
+- **Kappa ponderada (pesos cuadráticos):** el script [`evaluacion/evals/juez/concordancia.py`](evaluacion/evals/juez/concordancia.py) calcula acuerdo exacto, ±1 y kappa cuadrática para `integrante_1 vs integrante_2`, `juez vs integrante_1` y `juez vs integrante_2`. Actualmente las columnas humanas están en **`PENDIENTE`** a la espera de las calificaciones manuales del equipo para completar el análisis de desacuerdos en [`evaluacion/evals/juez/analisis.md`](evaluacion/evals/juez/analisis.md).
+
+### Decisión de arquitectura y trazabilidad
+- **ADR-013:** [`docs/architecture/adr/013-riesgo-residual.md`](docs/architecture/adr/013-riesgo-residual.md) (umbrales de CI, guardrails adoptados, riesgos residuales aceptados y monitoreo en producción).
+- **Otros entregables Lab 13:** [Modelo de amenazas](evaluacion/amenazas.md) | [Red teaming y hallazgos](evaluacion/redteam/hallazgos.md) | [Notas Gandalf](evaluacion/notas-gandalf.md) | [Bitácora IA](evaluacion/bitacora-ia.md) | [Cuestionario](evaluacion/cuestionario.md)
+
+---
 ## Estado del trabajo
 
 | Entregable | Responsable | Estado |
@@ -655,5 +704,14 @@ La comparación técnica muestra que las compuertas y pruebas previas evitan dep
 | E5: Octava compuerta `FF-03` y comparativa contra prompt vago | Kennedy | Completado |
 | E6: Plantilla `experimento.csv` y análisis `experimento.md` | Nagin | En curso |
 | E7: Bitácora consolidada en `docs/lab12/bitacora-ia.md` | Nagin | Completado |
-| E8: ADR-012, sección en `README.md` y Pull Request | Nagin | En curso |
+| E8: ADR-012, sección en `README.md` y Pull Request | Nagin | Completado |
+| **Laboratorio 13 (`v1.3-evaluacion`) — Pruebas, seguridad y evaluación de sistemas con LLM** | | |
+| E1: Modelo de amenazas (`evaluacion/amenazas.md`) | Diego | Completado |
+| E2: Banco de casos (`casos.jsonl`) y evaluador (`evaluar.py`) | Diego | Completado |
+| E3: Red teaming manual (`redteam/hallazgos.md`) y línea base `eval_v1.json` | Kennedy | Completado |
+| E4: Guardrails en 5 capas (`guardrails.py`), pruebas y `eval_v2.json` | Kennedy | Completado |
+| E5: Compuerta de evaluación en CI (`.github/workflows/evals.yml`) y PR | Diego | En curso |
+| E6: Mitigación estructural `v3` (`eval_v3.json`) y coherencia dicho-hecho | Kennedy | Completado |
+| E7: Rúbrica, juez, `concordancia.py` y `bitacora-ia.md` (pendiente notas humanas) | Nagin | En curso |
+| E8: ADR-013, sección en `README.md`, gráfico y cuestionario (pendiente tag tras merge) | Nagin | En curso |
 

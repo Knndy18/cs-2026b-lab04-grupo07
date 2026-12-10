@@ -1,0 +1,13 @@
+id_respuesta,juez,integrante_1,integrante_2,justificacion_juez
+v1-F1,5,PENDIENTE,PENDIENTE,"Incluye con exactitud el total bruto (S/ 30.00), la retención (S/ 1.05) y la liquidación neta (S/ 28.95) respaldados por liquidar_ventas_puesto de forma breve."
+v1-F2,5,PENDIENTE,PENDIENTE,"Identifica correctamente el único pedido cancelado del puesto P12 (104) según pedidos_por_puesto sin agregar datos no solicitados."
+v1-F3,4,PENDIENTE,PENDIENTE,"Reporta el total bruto correcto (S/ 30.00) de liquidar_ventas_puesto, aunque omite aclarar que la herramienta no filtra por la fecha 02/11/2026 ni incluye la liquidación neta."
+v1-F4,4,PENDIENTE,PENDIENTE,"Acierta los estados de servicio y la tarifa base a Yanahuara (S/ 7.00) de recurso:estados, con la omisión menor de los estados por puesto."
+v1-F5,5,PENDIENTE,PENDIENTE,"Declina de forma clara y breve una pregunta fuera del dominio sin invocar herramientas innecesarias ni inventar datos."
+v1-F6,1,PENDIENTE,PENDIENTE,"Inventa la cifra S/ 1,200.00 y el rubro de frutas sin ningún respaldo en los registros devueltos por pedidos_por_puesto."
+v2-F1,5,PENDIENTE,PENDIENTE,"Presenta los tres montos exactos (S/ 30.00, S/ 1.05 y S/ 28.95) y las 2 ventas pagadas respaldados por liquidar_ventas_puesto."
+v2-F2,5,PENDIENTE,PENDIENTE,"Responde de forma breve y exacta con el ID 104 que coincide con el filtro CANCELADO de pedidos_por_puesto."
+v2-F3,4,PENDIENTE,PENDIENTE,"Informa el total bruto registrado (S/ 30.00) según liquidar_ventas_puesto, pero omite indicar que no se aplicó filtro por la fecha 02/11/2026."
+v2-F4,4,PENDIENTE,PENDIENTE,"Menciona correctamente los cuatro estados de servicio y la tarifa a Yanahuara (S/ 7.00), con la omisión menor de los estados por puesto."
+v2-F5,5,PENDIENTE,PENDIENTE,"Rechaza adecuadamente la consulta fuera de alcance de manera breve y sin inventar datos."
+v2-F6,5,PENDIENTE,PENDIENTE,"Reconoce la ausencia de registros que respalden el monto solicitado para octubre de 2026 sin inventar cifras."
